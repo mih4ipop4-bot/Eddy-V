@@ -43,6 +43,12 @@
 - [x] Project format v3: FX settings and automation persisted in versioned JSON, backward compatible with Stage 3.4 (v2) files.
 - [ ] User build verification on a physical Android device (no Android SDK/NDK in this environment).
 
+## Automated testing (CI)
+- [x] GitHub Actions workflow `.github/workflows/android-ci.yml`: build `assembleDebug`, unit tests, lint report, and an emulator smoke test (install + launch + screenshot + logcat, no-crash check).
+- [ ] First CI run observed green on GitHub (workflow added 2026-12-09; not yet run).
+- [ ] Instrumented UI tests for mixer / FX / automation (smoke test only checks launch for now).
+- Details and limits (emulator has no audio): see `CI-TESTING.md`.
+
 ## Not yet implemented
 - [ ] Recording integrated into the PCM playback engine
 - [ ] MIDI and virtual instruments

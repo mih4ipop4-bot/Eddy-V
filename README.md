@@ -1,6 +1,15 @@
 # DaveCraft – Android Digital Audio Workstation
 
+[![Android CI](https://github.com/mih4ipop4-bot/Eddy-V/actions/workflows/android-ci.yml/badge.svg)](https://github.com/mih4ipop4-bot/Eddy-V/actions/workflows/android-ci.yml)
+
 DaveCraft is an independent Android DAW project. This is **Stage 1: project foundation and first UI prototype**.
+
+## Automated testing
+
+GitHub Actions runs on every push / PR to `main`: build, unit tests, lint,
+and an emulator smoke test (launch + screenshot + logcat). See
+`CI-TESTING.md` for what CI checks and what it cannot check (no audio on
+the emulator).
 
 ## Included in this archive
 
