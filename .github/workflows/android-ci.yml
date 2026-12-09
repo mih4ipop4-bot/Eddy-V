@@ -1,0 +1,167 @@
+name: Android CI
+
+# DaveCraft / SoundCraft DAW — automated build + test feedback.
+# Runs on every push / PR to main, and manually from the Actions tab.
+# What it checks:
+#  - Gradle build of :app:assembleDebug (Kotlin/Compose + C++/Oboe via CMake/NDK)
+#  - JVM unit tests (:app:testDebugUnitTest)
+#  - Android Lint (report only — does not fail the build)
+#  - Emulator smoke test: install the debug APK, launch MainActivity,
+#    confirm the process stays alive, take a screenshot and save logcat.
+# What it does NOT check: how the audio actually sounds. The emulator runs
+# with -no-audio, so EQ / compressor / reverb / delay still need a real
+# device (or a phone) to validate by ear. See CI-TESTING.md.
+#
+# Note: this repo has no Gradle wrapper script (gradlew) yet — only
+# gradle/wrapper/gradle-wrapper.properties (Gradle 8.13). The workflow
+# therefore installs Gradle 8.13 explicitly instead of calling ./gradlew.
+# If a gradlew script is added later, switch the gradle steps to ./gradlew.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Build, unit tests, lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install SDK components
+        run: |
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "cmake;3.22.1" \
+            "ndk;27.2.12479018"
+          sdkmanager --licenses
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+      - name: Set up Gradle 8.13
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.13"
+
+      - name: Build debug APK
+        run: gradle :app:assembleDebug --stacktrace
+
+      - name: Run unit tests
+        run: gradle :app:testDebugUnitTest --stacktrace
+
+      - name: Android Lint (report only)
+        continue-on-error: true
+        run: gradle :app:lintDebug --stacktrace
+
+      - name: Upload debug APK
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+      - name: Upload test + lint reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-lint-reports
+          path: |
+            app/build/reports/tests/
+            app/build/reports/lint-results-debug.html
+            app/build/test-results/
+          if-no-files-found: warn
+
+  emulator-smoke:
+    name: Emulator smoke test (launch, no crash)
+    runs-on: ubuntu-latest
+    needs: build-and-test
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install SDK components
+        run: |
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "cmake;3.22.1" \
+            "ndk;27.2.12479018"
+          sdkmanager --licenses
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+      - name: Set up Gradle 8.13
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.13"
+
+      - name: Build debug APK
+        run: gradle :app:assembleDebug --stacktrace
+
+      - name: Launch app on emulator and check for crash
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect
+          script: |
+            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            adb shell am start -n com.davecraft.studio/.MainActivity
+            sleep 15
+            adb shell pidof com.davecraft.studio > app_pid.txt || echo "APP NOT RUNNING" > app_pid.txt
+            cat app_pid.txt
+            adb shell screencap -p /sdcard/smoke-screenshot.png
+            adb pull /sdcard/smoke-screenshot.png smoke-screenshot.png || true
+            adb logcat -d > logcat.txt
+            if grep -q "FATAL EXCEPTION" logcat.txt; then
+              echo "::error::FATAL EXCEPTION found in logcat"
+              grep -A 30 "FATAL EXCEPTION" logcat.txt || true
+              exit 1
+            fi
+            if grep -q "APP NOT RUNNING" app_pid.txt; then
+              echo "::error::DaveCraft process is not running after launch"
+              exit 1
+            fi
+            echo "Smoke test OK: app launched and process is alive, no FATAL EXCEPTION in logcat."
+
+      - name: Upload smoke-test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-smoke-evidence
+          path: |
+            smoke-screenshot.png
+            logcat.txt
+            app_pid.txt
+          if-no-files-found: warn
