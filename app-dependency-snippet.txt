@@ -1,0 +1,1 @@
+Add inside app/build.gradle.kts dependencies { implementation(project(":core:audio")) }
